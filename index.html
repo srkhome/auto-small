@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>總管家包租代管 - 純淨照片排版工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/docx@7.1.0/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        .drop-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .drop-zone:hover {
+            border-color: #3b82f6;
+            background-color: #f8fafc;
+        }
+        .img-preview-box {
+            position: relative;
+            width: 100%;
+            padding-top: 75%; 
+            overflow: hidden;
+            border-radius: 0.5rem;
+            background-color: #f1f5f9;
+        }
+        .img-wrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 95%;
+            height: 95%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .img-wrapper img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            transition: transform 0.3s ease;
+        }
+        .action-btns {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            display: flex;
+            gap: 4px;
+            z-index: 20;
+        }
+        .btn-tool {
+            background: rgba(30, 41, 59, 0.85);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .btn-tool:hover { background: #3b82f6; }
+        .btn-tool.delete:hover { background: #ef4444; }
+
+        /* 全螢幕預覽 Modal */
+        #preview-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.95);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            cursor: zoom-out;
+        }
+        #preview-modal img {
+            max-width: 98%;
+            max-height: 98%;
+            object-fit: contain;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        .modal-tip {
+            position: absolute;
+            bottom: 20px;
+            color: rgba(255,255,255,0.6);
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        /* 整頁排版預覽 Modal */
+        #layout-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.95);
+            z-index: 2000;
+            overflow-y: auto;
+            padding: 2rem 1rem;
+        }
+        .a4-preview {
+            background: white;
+            width: 100%;
+            max-width: 794px; /* 模擬 A4 寬度 */
+            min-height: 1123px;
+            margin: 0 auto;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+            padding: 40px; 
+        }
+        .preview-row { 
+            display: flex; 
+            width: 100%; 
+            margin-bottom: 2rem;
+        }
+        .preview-cell {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+            padding: 0 0.5rem;
+        }
+        .preview-cell img {
+            width: 100%;
+            object-fit: contain;
+        }
+        .close-layout-btn {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(239, 68, 68, 0.9);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            z-index: 2010;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8 font-sans">
+
+    <!-- 整張照片預覽 Modal -->
+    <div id="preview-modal" onclick="closeModal()">
+        <img id="modal-img" src="">
+        <div class="modal-tip">點擊任意處關閉預覽</div>
+    </div>
+
+    <!-- 整頁排版預覽 Modal -->
+    <div id="layout-modal">
+        <div class="close-layout-btn" onclick="closeLayoutPreview()">關閉預覽</div>
+        <div class="a4-preview" id="a4-page-content">
+            <!-- 動態生成排版內容 -->
+        </div>
+    </div>
+
+    <div class="max-w-6xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-slate-800">總管家包租代管</h1>
+            <p class="text-slate-500 mt-2 text-sm uppercase tracking-widest">附件照片自動化排版系統 (純圖片匯出版)</p>
+        </header>
+
+        <div class="grid grid-cols-1 gap-8">
+            <!-- 第一排：安檢表 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-blue-600 text-sm">安檢表 P3</h3>
+                    <div id="p3-container" class="grid gap-2 mb-2"></div>
+                    <input type="file" id="p3-input" accept="image/*" class="hidden" onchange="handleFiles('p3', this.files)">
+                    <button onclick="document.getElementById('p3-input').click()" id="p3-btn" class="w-full drop-zone py-8 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-blue-600 text-sm">安檢表 P4</h3>
+                    <div id="p4-container" class="grid gap-2 mb-2"></div>
+                    <input type="file" id="p4-input" accept="image/*" class="hidden" onchange="handleFiles('p4', this.files)">
+                    <button onclick="document.getElementById('p4-input').click()" id="p4-btn" class="w-full drop-zone py-8 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-blue-600 text-sm">安檢表 P5/P6</h3>
+                    <div id="p56-container" class="grid grid-cols-1 gap-2 mb-2"></div>
+                    <input type="file" id="p56-input" accept="image/*" multiple class="hidden" onchange="handleFiles('p56', this.files)">
+                    <button onclick="document.getElementById('p56-input').click()" id="p56-btn" class="w-full drop-zone py-8 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片 (1~2張)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 第二排：謄本 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-green-600 text-sm">謄本 P1</h3>
+                    <div id="tp1-container" class="grid gap-2 mb-2"></div>
+                    <input type="file" id="tp1-input" accept="image/*" class="hidden" onchange="handleFiles('tp1', this.files)">
+                    <button onclick="document.getElementById('tp1-input').click()" id="tp1-btn" class="w-full drop-zone py-12 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-green-600 text-sm">謄本 P2 (不限張數)</h3>
+                    <div id="tp2-container" class="grid grid-cols-2 gap-2 mb-2"></div>
+                    <input type="file" id="tp2-input" accept="image/*" multiple class="hidden" onchange="handleFiles('tp2', this.files)">
+                    <button onclick="document.getElementById('tp2-input').click()" class="w-full drop-zone py-12 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 第三排：身分證 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-amber-600 text-sm">房東側身分證 (不限張數)</h3>
+                    <div id="id_landlord-container" class="grid grid-cols-2 gap-2 mb-2"></div>
+                    <input type="file" id="id_landlord-input" accept="image/*" multiple class="hidden" onchange="handleFiles('id_landlord', this.files)">
+                    <button onclick="document.getElementById('id_landlord-input').click()" class="w-full drop-zone py-12 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold mb-3 text-amber-600 text-sm">房客側身分證 (不限張數)</h3>
+                    <div id="id_tenant-container" class="grid grid-cols-2 gap-2 mb-2"></div>
+                    <input type="file" id="id_tenant-input" accept="image/*" multiple class="hidden" onchange="handleFiles('id_tenant', this.files)">
+                    <button onclick="document.getElementById('id_tenant-input').click()" class="w-full drop-zone py-12 rounded-xl flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-2xl">+</span><span class="text-xs">上傳照片</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-12 mb-20 flex flex-col items-center">
+            <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                <button onclick="showLayoutPreview()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-5 px-12 rounded-full shadow-lg transform transition hover:scale-105">
+                    👁️ 預覽整頁排版
+                </button>
+                <button onclick="generateWord()" class="bg-slate-900 hover:bg-black text-white font-bold py-5 px-12 rounded-full shadow-xl transform transition hover:scale-105">
+                    📄 產出 Word 檔案
+                </button>
+            </div>
+            <p class="text-[10px] text-slate-400">由 宜仁居家有限公司 提供技術支援</p>
+        </div>
+    </div>
+
+    <script>
+        let photoData = { p3: [], p4: [], p56: [], tp1: [], tp2: [], id_landlord: [], id_tenant: [] };
+        const limits = { p3: 1, p4: 1, p56: 2, tp1: 1, tp2: 99, id_landlord: 99, id_tenant: 99 };
+
+        function handleFiles(section, files) {
+            for (let file of files) {
+                if (photoData[section].length >= limits[section]) {
+                    alert(`該區域最多只能上傳 ${limits[section]} 張照片`);
+                    break;
+                }
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const id = Date.now() + Math.random();
+                        photoData[section].push({
+                            id,
+                            data: e.target.result,
+                            originalRatio: img.naturalWidth / img.naturalHeight,
+                            rotation: 0
+                        });
+                        renderPreviews(section);
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function rotatePhoto(section, id) {
+            const photo = photoData[section].find(p => p.id === id);
+            if (photo) {
+                photo.rotation = (photo.rotation + 90) % 360;
+                renderPreviews(section);
+            }
+        }
+
+        function openPreview(section, id) {
+            const photo = photoData[section].find(p => p.id === id);
+            if (photo) {
+                const modal = document.getElementById('preview-modal');
+                const modalImg = document.getElementById('modal-img');
+                modalImg.src = photo.data;
+                modalImg.style.transform = `rotate(${photo.rotation}deg)`;
+                modal.style.display = 'flex';
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('preview-modal').style.display = 'none';
+        }
+
+        function removePhoto(section, id) {
+            photoData[section] = photoData[section].filter(p => p.id !== id);
+            renderPreviews(section);
+        }
+
+        function renderPreviews(section) {
+            const container = document.getElementById(`${section}-container`);
+            const btn = document.getElementById(`${section}-btn`);
+            container.innerHTML = '';
+            photoData[section].forEach(photo => {
+                const div = document.createElement('div');
+                div.className = 'img-preview-box border border-slate-200';
+                div.innerHTML = `
+                    <div class="action-btns">
+                        <div class="btn-tool" onclick="openPreview('${section}', ${photo.id})">🔍 放大</div>
+                        <div class="btn-tool" onclick="rotatePhoto('${section}', ${photo.id})">🔄 旋轉</div>
+                        <div class="btn-tool delete" onclick="removePhoto('${section}', ${photo.id})">✕</div>
+                    </div>
+                    <div class="img-wrapper">
+                        <img src="${photo.data}" style="transform: rotate(${photo.rotation}deg)">
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+            if (btn) {
+                if (photoData[section].length >= limits[section]) btn.classList.add('hidden');
+                else btn.classList.remove('hidden');
+            }
+        }
+
+        async function showLayoutPreview() {
+            const modal = document.getElementById('layout-modal');
+            const page = document.getElementById('a4-page-content');
+            
+            // 顯示載入狀態
+            page.innerHTML = '<div class="flex justify-center items-center h-64 text-slate-500 font-bold">正在渲染排版畫面...</div>';
+            modal.style.display = 'block';
+
+            // 輔助函式：建立單元格
+            const createCell = async (sectionKey, flexBasis) => {
+                const cell = document.createElement('div');
+                cell.className = 'preview-cell';
+                cell.style.flexBasis = flexBasis;
+                cell.style.width = flexBasis;
+                
+                for (let photo of photoData[sectionKey]) {
+                    const processed = await getProcessedImageData(photo);
+                    const img = document.createElement('img');
+                    img.src = processed.data; // 使用物理旋轉後的圖確保比例正確
+                    cell.appendChild(img);
+                }
+                return cell;
+            };
+
+            const pageContent = document.createElement('div');
+
+            // 第一列 (33%, 33%, 34%)
+            const row1 = document.createElement('div');
+            row1.className = 'preview-row';
+            row1.appendChild(await createCell('p3', '33.3%'));
+            row1.appendChild(await createCell('p4', '33.3%'));
+            row1.appendChild(await createCell('p56', '33.4%'));
+            pageContent.appendChild(row1);
+
+            // 第二列 (50%, 50%)
+            const row2 = document.createElement('div');
+            row2.className = 'preview-row';
+            row2.appendChild(await createCell('tp1', '50%'));
+            row2.appendChild(await createCell('tp2', '50%'));
+            pageContent.appendChild(row2);
+
+            // 第三列 (50%, 50%)
+            const row3 = document.createElement('div');
+            row3.className = 'preview-row';
+            row3.appendChild(await createCell('id_landlord', '50%'));
+            row3.appendChild(await createCell('id_tenant', '50%'));
+            pageContent.appendChild(row3);
+
+            page.innerHTML = '';
+            page.appendChild(pageContent);
+        }
+
+        function closeLayoutPreview() {
+            document.getElementById('layout-modal').style.display = 'none';
+        }
+
+        async function getProcessedImageData(photo) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const is90or270 = photo.rotation === 90 || photo.rotation === 270;
+                    const w = is90or270 ? img.naturalHeight : img.naturalWidth;
+                    const h = is90or270 ? img.naturalWidth : img.naturalHeight;
+                    canvas.width = w; canvas.height = h;
+                    ctx.save();
+                    ctx.translate(canvas.width / 2, canvas.height / 2);
+                    ctx.rotate((photo.rotation * Math.PI) / 180);
+                    ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+                    ctx.restore();
+                    resolve({ data: canvas.toDataURL('image/jpeg', 0.8), ratio: canvas.width / canvas.height });
+                };
+                img.src = photo.data;
+            });
+        }
+
+        async function generateWord() {
+            const { Document, Packer, Paragraph, Table, TableRow, TableCell, WidthType, ImageRun, AlignmentType, BorderStyle } = docx;
+
+            const base64ToUint8 = (base64) => {
+                const binaryString = window.atob(base64.split(',')[1]);
+                const bytes = new Uint8Array(binaryString.length);
+                for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+                return bytes;
+            };
+
+            const createCell = async (photos, widthPct, maxWidthPx) => {
+                const children = [];
+                for (let p of photos) {
+                    const processed = await getProcessedImageData(p);
+                    children.push(new Paragraph({
+                        children: [new ImageRun({
+                            data: base64ToUint8(processed.data),
+                            transformation: { width: maxWidthPx, height: maxWidthPx / processed.ratio }
+                        })],
+                        alignment: AlignmentType.CENTER,
+                        spacing: { before: 50, after: 50 }
+                    }));
+                }
+                if (children.length === 0) children.push(new Paragraph({}));
+                return new TableCell({
+                    children: children,
+                    width: { size: widthPct, type: WidthType.PERCENTAGE },
+                    borders: {
+                        top: { style: BorderStyle.NONE, size: 0 },
+                        bottom: { style: BorderStyle.NONE, size: 0 },
+                        left: { style: BorderStyle.NONE, size: 0 },
+                        right: { style: BorderStyle.NONE, size: 0 },
+                    }
+                });
+            };
+
+            // 建立純淨表格 (無文字)
+            const row1 = new Table({
+                width: { size: 100, type: WidthType.PERCENTAGE },
+                rows: [new TableRow({
+                    children: [
+                        await createCell(photoData.p3, 33.3, 165),
+                        await createCell(photoData.p4, 33.3, 165),
+                        await createCell(photoData.p56, 33.4, 165),
+                    ]
+                })],
+                borders: {
+                    top: { style: BorderStyle.NONE },
+                    bottom: { style: BorderStyle.NONE },
+                    left: { style: BorderStyle.NONE },
+                    right: { style: BorderStyle.NONE },
+                    insideHorizontal: { style: BorderStyle.NONE },
+                    insideVertical: { style: BorderStyle.NONE },
+                }
+            });
+
+            const row2 = new Table({
+                width: { size: 100, type: WidthType.PERCENTAGE },
+                rows: [new TableRow({
+                    children: [
+                        await createCell(photoData.tp1, 50, 260),
+                        await createCell(photoData.tp2, 50, 260),
+                    ]
+                })],
+                borders: row1.borders
+            });
+
+            const row3 = new Table({
+                width: { size: 100, type: WidthType.PERCENTAGE },
+                rows: [new TableRow({
+                    children: [
+                        await createCell(photoData.id_landlord, 50, 260),
+                        await createCell(photoData.id_tenant, 50, 260),
+                    ]
+                })],
+                borders: row1.borders
+            });
+
+            const doc = new Document({
+                sections: [{
+                    properties: { page: { margin: { top: 283, right: 283, bottom: 283, left: 283 } } },
+                    children: [
+                        row1, new Paragraph({}), 
+                        row2, new Paragraph({}), 
+                        row3
+                    ],
+                }],
+            });
+
+            Packer.toBlob(doc).then(blob => {
+                saveAs(blob, "總管家照片附件.docx");
+            });
+        }
+    </script>
+</body>
+</html>
